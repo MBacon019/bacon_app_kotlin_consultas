@@ -300,18 +300,7 @@ private fun AgendarCitaForm(
     onDismiss:      () -> Unit,
     onSave:         (CitaPayload) -> Unit,
 ) {
-    // Pre-fill desde el estado (si el email lookup funcionó), editable por el usuario
-    var pacienteIdTexto    by remember { mutableStateOf(pacienteId?.toString() ?: "") }
     var medicoSeleccionado by remember { mutableStateOf<Medico?>(null) }
-
-    // Sincronizar si el ViewModel resuelve el ID después del primer render
-    LaunchedEffect(pacienteId) {
-        if (pacienteId != null && pacienteIdTexto.isBlank()) {
-            pacienteIdTexto = pacienteId.toString()
-        }
-    }
-
-    val pacienteIdValido = pacienteIdTexto.toIntOrNull()
     var dropdownExpanded   by remember { mutableStateOf(false) }
     var motivo             by remember { mutableStateOf("") }
 
@@ -341,7 +330,7 @@ private fun AgendarCitaForm(
         "%02d/%02d/%04d  %02d:%02d %s".format(d, mo, y, h12, selectedMinute, ampm)
     }
 
-    val canSave = pacienteIdValido != null && medicoSeleccionado != null && selectedDateMillis != null && !isSaving
+    val canSave = pacienteId != null && medicoSeleccionado != null && selectedDateMillis != null && !isSaving
 
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
@@ -368,36 +357,58 @@ private fun AgendarCitaForm(
                 color      = TextPrimary,
             )
 
-            // ── ID de paciente ────────────────────────────────────
-            OutlinedTextField(
-                value         = pacienteIdTexto,
-                onValueChange = { pacienteIdTexto = it.filter { c -> c.isDigit() } },
-                label         = { Text("ID de paciente *") },
-                placeholder   = { Text("Número asignado por el médico", color = TextFaint) },
-                singleLine    = true,
-                isError       = pacienteIdTexto.isNotBlank() && pacienteIdValido == null,
-                supportingText = {
-                    when {
-                        pacienteNombre.isNotBlank() && pacienteIdValido?.toString() == pacienteId?.toString() ->
-                            Text("Paciente: $pacienteNombre", color = Accent)
-                        pacienteIdTexto.isNotBlank() && pacienteIdValido == null ->
-                            Text("Ingresa solo números", color = Error)
-                        else ->
-                            Text("Consultá a tu médico si no sabés tu ID", color = TextSecondary)
+            // ── Paciente — solo informativo ───────────────────────
+            if (pacienteId != null) {
+                Surface(
+                    color    = Surface2,
+                    shape    = MaterialTheme.shapes.medium,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Row(
+                        modifier              = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalAlignment     = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Icon(Icons.Default.Person, null, tint = Accent, modifier = Modifier.size(18.dp))
+                        Column {
+                            Text(
+                                "Paciente",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = TextSecondary,
+                            )
+                            Text(
+                                pacienteNombre.ifBlank { "Cargando..." },
+                                style      = MaterialTheme.typography.bodyMedium,
+                                color      = TextPrimary,
+                                fontWeight = FontWeight.Medium,
+                            )
+                        }
                     }
-                },
-                enabled       = !isSaving,
-                modifier      = Modifier.fillMaxWidth(),
-                colors        = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor   = Accent,
-                    focusedLabelColor    = Accent,
-                    unfocusedBorderColor = Border,
-                    unfocusedLabelColor  = TextSecondary,
-                ),
-                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
-                    keyboardType = androidx.compose.ui.text.input.KeyboardType.Number,
-                ),
-            )
+                }
+            } else {
+                Surface(
+                    color    = Surface2,
+                    shape    = MaterialTheme.shapes.medium,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Row(
+                        modifier              = Modifier.padding(16.dp),
+                        verticalAlignment     = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        CircularProgressIndicator(
+                            modifier    = Modifier.size(16.dp),
+                            strokeWidth = 2.dp,
+                            color       = Accent,
+                        )
+                        Text(
+                            "Identificando paciente...",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TextSecondary,
+                        )
+                    }
+                }
+            }
 
             // Dropdown de médicos
             ExposedDropdownMenuBox(
@@ -525,7 +536,7 @@ private fun AgendarCitaForm(
                     onClick = {
                         onSave(
                             CitaPayload(
-                                pacienteId = pacienteIdValido!!,
+                                pacienteId = pacienteId!!,
                                 medicoId   = medicoSeleccionado!!.id,
                                 fechaHora  = fechaHoraTexto,
                                 motivo     = motivo.trim(),

@@ -15,17 +15,16 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
+import com.clinicapp.domain.model.Cita
 import com.clinicapp.domain.model.Consulta
 import com.clinicapp.domain.model.ConsultaPayload
 import com.clinicapp.presentation.components.ErrorScreen
 import com.clinicapp.presentation.components.LoadingScreen
-import com.clinicapp.presentation.components.ShopTextField
-import com.clinicapp.presentation.viewmodel.ConsultaFormState
 import com.clinicapp.presentation.utils.formatearFechaCita
+import com.clinicapp.presentation.viewmodel.ConsultaFormState
 import com.clinicapp.presentation.viewmodel.ConsultasAdminViewModel
 import com.clinicapp.theme.*
 
@@ -167,8 +166,9 @@ fun ConsultasAdminScreen(
 
     if (showForm) {
         ConsultaFormSheet(
-            initial   = editTarget,
-            formState = formState,
+            initial          = editTarget,
+            formState        = formState,
+            citasDisponibles = state.citasDisponibles,
             onSave    = { payload ->
                 if (editTarget != null) viewModel.updateConsulta(editTarget!!.id, payload)
                 else viewModel.createConsulta(payload)
@@ -278,25 +278,26 @@ private fun ConsultaAdminCard(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ConsultaFormSheet(
-    initial:   Consulta?,
-    formState: ConsultaFormState,
-    onSave:    (ConsultaPayload) -> Unit,
-    onDismiss: () -> Unit,
+    initial:          Consulta?,
+    formState:        ConsultaFormState,
+    citasDisponibles: List<Cita>,
+    onSave:           (ConsultaPayload) -> Unit,
+    onDismiss:        () -> Unit,
 ) {
     val isEdit = initial != null
 
-    var citaIdText     by remember { mutableStateOf(initial?.citaId?.toString() ?: "") }
-    var motivoConsulta by remember { mutableStateOf(initial?.motivoConsulta ?: "") }
-    var diagnostico    by remember { mutableStateOf(initial?.diagnostico    ?: "") }
-    var observaciones  by remember { mutableStateOf(initial?.observaciones  ?: "") }
+    var citaSeleccionada by remember { mutableStateOf<Cita?>(null) }
+    var dropdownExpanded by remember { mutableStateOf(false) }
+    var motivoConsulta   by remember { mutableStateOf(initial?.motivoConsulta ?: "") }
+    var diagnostico      by remember { mutableStateOf(initial?.diagnostico    ?: "") }
+    var observaciones    by remember { mutableStateOf(initial?.observaciones  ?: "") }
 
     LaunchedEffect(formState) {
         if (formState is ConsultaFormState.Success) onDismiss()
     }
 
-    val isSaving   = formState is ConsultaFormState.Saving
-    val citaIdInt  = citaIdText.toIntOrNull()
-    val canSave    = citaIdInt != null && diagnostico.isNotBlank() && !isSaving
+    val isSaving = formState is ConsultaFormState.Saving
+    val canSave  = (isEdit || citaSeleccionada != null) && diagnostico.isNotBlank() && !isSaving
 
     ModalBottomSheet(
         onDismissRequest = { if (!isSaving) onDismiss() },
@@ -334,16 +335,65 @@ private fun ConsultaFormSheet(
             }
 
             if (!isEdit) {
-                ShopTextField(
-                    value         = citaIdText,
-                    onValueChange = { citaIdText = it },
-                    label         = "ID de cita *",
-                    placeholder   = "Número de la cita",
-                    keyboardType  = KeyboardType.Number,
-                    isError       = citaIdText.isNotEmpty() && citaIdInt == null,
-                    errorMessage  = "Ingresa un número válido",
-                    enabled       = !isSaving,
-                )
+                ExposedDropdownMenuBox(
+                    expanded         = dropdownExpanded,
+                    onExpandedChange = { if (!isSaving) dropdownExpanded = it },
+                ) {
+                    OutlinedTextField(
+                        value         = citaSeleccionada?.let {
+                            "Cita #${it.id} — ${it.pacienteNombre} · ${formatearFechaCita(it.fechaHora)}"
+                        } ?: "",
+                        onValueChange = {},
+                        readOnly      = true,
+                        label         = { Text("Cita *") },
+                        placeholder   = { Text("Selecciona una cita confirmada", color = TextFaint) },
+                        trailingIcon  = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = dropdownExpanded) },
+                        modifier      = Modifier
+                            .fillMaxWidth()
+                            .menuAnchor(MenuAnchorType.PrimaryNotEditable, enabled = true),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor   = Accent,
+                            focusedLabelColor    = Accent,
+                            unfocusedBorderColor = Border,
+                            unfocusedLabelColor  = TextSecondary,
+                        ),
+                    )
+                    ExposedDropdownMenu(
+                        expanded         = dropdownExpanded,
+                        onDismissRequest = { dropdownExpanded = false },
+                        containerColor   = Surface,
+                    ) {
+                        if (citasDisponibles.isEmpty()) {
+                            DropdownMenuItem(
+                                text    = { Text("No hay citas confirmadas", color = TextSecondary) },
+                                onClick = { dropdownExpanded = false },
+                            )
+                        } else {
+                            citasDisponibles.forEach { cita ->
+                                DropdownMenuItem(
+                                    text = {
+                                        Column {
+                                            Text(
+                                                cita.pacienteNombre,
+                                                color      = TextPrimary,
+                                                fontWeight = FontWeight.Medium,
+                                            )
+                                            Text(
+                                                "Dr. ${cita.medicoNombre} · ${formatearFechaCita(cita.fechaHora)}",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = TextSecondary,
+                                            )
+                                        }
+                                    },
+                                    onClick = {
+                                        citaSeleccionada = cita
+                                        dropdownExpanded = false
+                                    },
+                                )
+                            }
+                        }
+                    }
+                }
             }
 
             OutlinedTextField(
@@ -414,7 +464,7 @@ private fun ConsultaFormSheet(
                     onClick = {
                         onSave(
                             ConsultaPayload(
-                                citaId         = citaIdInt ?: (initial?.citaId ?: 0),
+                                citaId         = citaSeleccionada?.id ?: (initial?.citaId ?: 0),
                                 motivoConsulta = motivoConsulta.trim(),
                                 diagnostico    = diagnostico.trim(),
                                 observaciones  = observaciones.trim(),

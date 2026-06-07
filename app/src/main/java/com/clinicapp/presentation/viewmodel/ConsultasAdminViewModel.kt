@@ -2,8 +2,10 @@ package com.clinicapp.presentation.viewmodel
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.clinicapp.domain.model.Cita
 import com.clinicapp.domain.model.Consulta
 import com.clinicapp.domain.model.ConsultaPayload
+import com.clinicapp.domain.repository.CitaRepository
 import com.clinicapp.domain.repository.ConsultaRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.*
@@ -11,14 +13,16 @@ import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 data class ConsultasAdminUiState(
-    val consultas:     List<Consulta> = emptyList(),
-    val isLoading:     Boolean        = false,
-    val isLoadingMore: Boolean        = false,
-    val error:         String?        = null,
-    val total:         Int            = 0,
-    val hasMore:       Boolean        = false,
-    val search:        String         = "",
-    val page:          Int            = 1,
+    val consultas:         List<Consulta> = emptyList(),
+    val isLoading:         Boolean        = false,
+    val isLoadingMore:     Boolean        = false,
+    val error:             String?        = null,
+    val total:             Int            = 0,
+    val hasMore:           Boolean        = false,
+    val search:            String         = "",
+    val page:              Int            = 1,
+    val citasDisponibles:  List<Cita>     = emptyList(),
+    val citasLoading:      Boolean        = false,
 )
 
 sealed interface ConsultaFormState {
@@ -30,7 +34,8 @@ sealed interface ConsultaFormState {
 
 @HiltViewModel
 class ConsultasAdminViewModel @Inject constructor(
-    private val repository: ConsultaRepository,
+    private val repository:     ConsultaRepository,
+    private val citaRepository: CitaRepository,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(ConsultasAdminUiState())
@@ -50,7 +55,26 @@ class ConsultasAdminViewModel @Inject constructor(
         }
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
-    init { load() }
+    init {
+        load()
+        loadCitasDisponibles()
+    }
+
+    fun loadCitasDisponibles() {
+        _state.update { it.copy(citasLoading = true) }
+        viewModelScope.launch {
+            citaRepository.getCitas(estado = "confirmada")
+                .onSuccess { (citas, _) ->
+                    _state.update { it.copy(
+                        citasDisponibles = citas,
+                        citasLoading     = false,
+                    )}
+                }
+                .onFailure {
+                    _state.update { it.copy(citasLoading = false) }
+                }
+        }
+    }
 
     fun load(reset: Boolean = true) {
         val current = _state.value
